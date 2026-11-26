@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="description" content="Seleccioná, organizá y exportá cortes de un video desde tu navegador.">
-<title>Cortador de reels</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script>
+<title>Cortador de reels</title><link rel="stylesheet" href="style.css?v=import-1"><script type="module" src="app.js?v=import-1"></script>
 </head>
 <body>
 <header class="shell top"><div class="brand"><span class="mark" aria-hidden="true">✂</span><div>Cortador de reels<small>MESA DE EDICIÓN</small></div></div><span class="local">● Procesamiento local</span></header>
@@ -29,7 +29,21 @@
 <div class="side-tabs" role="tablist" aria-label="Panel de trabajo"><button type="button" role="tab" id="queueTab" aria-selected="true" aria-controls="queuePanel">Cola de cortes</button><button type="button" role="tab" id="srtTab" aria-selected="false" aria-controls="srtPanel" tabindex="-1">Subtítulos</button></div>
 <div class="tab-panel queue-panel" id="queuePanel" role="tabpanel" aria-labelledby="queueTab">
 <div class="panel-head"><div><h2>Cola de cortes</h2><p>Ordená los cortes antes de exportar.</p></div><span id="count" class="tag">0</span></div>
-<div class="queue-body"><div id="emptyQueue"><div aria-hidden="true">▤</div><p>Todavía no hay cortes</p><small>Marcá un inicio y un fin y añadí el primer corte.</small></div><ol id="items"></ol></div>
+<section class="cut-import" aria-label="Importación de cortes">
+<div class="import-actions"><button id="importCuts" class="btn quiet" type="button" disabled aria-describedby="importStatus">Importar cortes</button><input id="cutsFile" type="file" accept=".txt,.md,text/plain,text/markdown" hidden><button id="importHelp" class="import-help-toggle" type="button" aria-expanded="false" aria-controls="importGuide">Mostrar instrucciones</button></div>
+<p id="importStatus" class="import-status" role="status">Abrí el video antes de importar un TXT o MD.</p>
+<div id="importGuide" class="import-guide" hidden>
+<p>Pasale a tu chat el SRT o una transcripción <strong>con tiempos</strong> del video. Una letra sin tiempos sirve para elegir frases, pero no para ubicar cortes exactos.</p>
+<p>Pedile un <strong>.txt</strong> o <strong>.md</strong> con una línea por corte: inicio | fin | nombre.</p>
+<pre><code>00:12.500 | 00:29.000 | Estribillo
+01:05 | 01:24 | Estrofa 1</code></pre>
+<p>Abrí el mismo video, importá el archivo y usá «Ver» para revisar los cortes antes de exportar. Se agregan al final de la cola.</p>
+<button id="copyCutPrompt" class="btn quiet" type="button">Copiar prompt para ChatGPT</button>
+<a class="import-example" href="cortes-ejemplo.txt" download>Descargar TXT para el video de ejemplo</a>
+<p id="copyCutStatus" class="dim" role="status"></p><textarea id="cutPromptFallback" rows="5" readonly aria-label="Prompt para copiar" hidden></textarea>
+</div>
+</section>
+<div class="queue-body"><div id="emptyQueue"><div aria-hidden="true">▤</div><p>Todavía no hay cortes</p><small>Marcá un inicio y un fin, o importá una lista.</small></div><ol id="items"></ol></div>
 <div class="export"><div class="total"><span>Duración total</span><strong id="total">00:00.000</strong></div><button id="exportBtn" class="btn primary" type="button" disabled>Exportar toda la cola</button><button id="cancel" class="btn quiet" type="button" hidden>Cancelar exportación</button><progress id="progress" max="1" value="0" hidden aria-label="Progreso de exportación"></progress><p id="exportStatus" role="status">Cada corte queda como un archivo independiente.</p><p id="exportHint" class="dim">Procesa el archivo sin reproducirlo. Podés cambiar de pestaña; no cierres esta hasta terminar.</p></div>
 </div>
 <div class="tab-panel srt-panel" id="srtPanel" role="tabpanel" aria-labelledby="srtTab" hidden>

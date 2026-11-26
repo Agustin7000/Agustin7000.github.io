@@ -1,0 +1,2 @@
+00:01.000 | 00:04.000 | Corte de ejemplo 1
+00:06.500 | 00:09.000 | Corte de ejemplo 2

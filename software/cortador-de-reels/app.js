@@ -1,9 +1,10 @@
-"use strict";
+import { parseCutList } from "./cut-import.mjs?v=1";
 const $=id=>document.getElementById(id);
 const v=$("video"), n=$("clipName"), scrub=$("scrub");
 let d=0, lo=0, hi=0, clips=[], next=1, editing=null, srcURL="", playingRange=null;
 let running=false,cancelled=false,activeAbort=null,results=[],sourceSerial=0, nudging=false;
 let cues=[],cueButtons=[],activeCue=-1,srtSerial=0,sourceFile=null;
+let readingCuts=false;
 const minCut=0.10;
 function stamp(s){const ms=Math.max(0,Math.round(s*1000));return String(Math.floor(ms/60000)).padStart(2,"0")+":"+String(Math.floor(ms/1000)%60).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0")}
 function parse(s){const raw=s.trim().replace(",",".");if(!/^(?:\d+:)?\d+(?:\.\d{1,3})?$/.test(raw))return NaN;const parts=raw.split(":");return parts.length===2?Number(parts[0])*60+Number(parts[1]):Number(parts[0]);}
@@ -27,6 +28,7 @@ function updateRange(keep=null){
 function lock(){
   for(const id of names)$(id).disabled=running||!d;
   $("file").disabled=running;$("demo").disabled=running;$("changeVideo").disabled=running;$("srtFile").disabled=running;
+  $("importCuts").disabled=running||!d||readingCuts;
   $("exportBtn").disabled=running||!clips.length||!d;
   $("cancel").hidden=!running;
   $("addBtn").textContent=editing===null?"Añadir a la cola":"Guardar cambios";
@@ -55,7 +57,7 @@ function currentRange(which,time,strict=false,partial=false){
 function load(file){
   if(running)return;
   if(clips.length&&!window.confirm("¿Abrir otro video y vaciar la cola actual?"))return;
-  const token=++sourceSerial;sourceFile=file||null; $("changeVideo").hidden=true; v.pause(); playingRange=null; d=0;lo=hi=0;clips=[];next=1;clearResults();if(token>1)clearSrt();
+  const token=++sourceSerial;readingCuts=false;importStatus("Abrí el video antes de importar un TXT o MD.");sourceFile=file||null; $("changeVideo").hidden=true; v.pause(); playingRange=null; d=0;lo=hi=0;clips=[];next=1;clearResults();if(token>1)clearSrt();
   if(srcURL){URL.revokeObjectURL(srcURL);srcURL="";}
   const label=file?file.name:"Video de ejemplo";
   $("source").textContent="Cargando "+label+"…";$("dimensions").hidden=true; $("stage").setAttribute("aria-busy","true");
@@ -64,10 +66,11 @@ function load(file){
   v.onloadedmetadata=()=>{
     if(token!==sourceSerial)return;
     d=Number.isFinite(v.duration)?v.duration:0;
-    if(d<minCut||!v.videoWidth){failed();return;}
+    if(d<minCut||!v.videoWidth){d=0;failed();return;}
     $("source").textContent=label;$("dimensions").textContent=v.videoWidth+" × "+v.videoHeight;$("dimensions").hidden=false;
     $("duration").textContent=stamp(d);scrub.max=String(d);
     for(let i=0;i<5;i++){const t=document.createElement("span");t.textContent=stamp(d*i/4).split(".")[0];$("ticks").append(t);}
+    importStatus("Agregá cortes desde un TXT o MD.");
     v.hidden=false;$("emptyStage").hidden=true;$("changeVideo").hidden=false;$("stage").removeAttribute("aria-busy");resetRange(true);draw();updateCurrent();
   };
   function failed(){if(token!==sourceSerial)return;$("source").textContent="No se pudo abrir "+label;$("stage").removeAttribute("aria-busy");tell("Probá con un MP4 H.264 con audio AAC.");}
@@ -203,6 +206,58 @@ $("srtFile").onchange=async e=>{
     if(!found.length||found.length>5000)throw Error("No se pudo leer el SRT o contiene más de 5.000 bloques.");
     cues=found;drawCues();$("srtStatus").textContent=file.name+" · "+cues.length+(cues.length===1?" bloque":" bloques");
   }catch(err){if(token===srtSerial)$("srtStatus").textContent=err.message||"No se pudo leer el SRT.";}
+};
+const cutPrompt = `A partir del SRT o de la transcripción con tiempos del video que te adjunto, sugerime [cantidad] cortes distintos para Reels. Buscá ganchos fuertes y fragmentos que se entiendan solos. Usá los tiempos de ese archivo, nunca los inventes. Si no hay tiempos, pedime un SRT antes de crear la lista.
+
+Entregame un archivo descargable llamado cortes.txt (UTF-8). Poné una línea por corte con este formato: MM:SS.mmm | MM:SS.mmm | Nombre breve. El primer tiempo es el inicio y el segundo es el fin. No uses tablas, numeración ni texto extra en el archivo. Usá nombres de hasta 72 caracteres y no incluyas | dentro de un nombre.`;
+function importStatus(message,error=false){
+  $("importStatus").textContent=message;
+  $("importStatus").classList.toggle("import-error",error);
+}
+$("importHelp").onclick=()=>{
+  const guide=$("importGuide"),open=guide.hidden;
+  guide.hidden=!open;
+  $("importHelp").setAttribute("aria-expanded",String(open));
+  $("importHelp").textContent=open?"Ocultar instrucciones":"Mostrar instrucciones";
+};
+$("copyCutPrompt").onclick=async()=>{
+  const fallback=$("cutPromptFallback");
+  try{
+    await navigator.clipboard.writeText(cutPrompt);
+    fallback.hidden=true;$("copyCutStatus").textContent="Prompt copiado.";
+  }catch{
+    fallback.hidden=false;fallback.value=cutPrompt;fallback.focus();fallback.select();
+    $("copyCutStatus").textContent="Copiá el texto seleccionado.";
+  }
+};
+$("importCuts").onclick=()=>$("cutsFile").click();
+$("cutsFile").onchange=async e=>{
+  const file=e.target.files[0];e.target.value="";
+  if(!file||running||!d||readingCuts)return;
+  if(!/\.(txt|md)$/iu.test(file.name)||file.size>128_000){
+    importStatus("Elegí un TXT o MD de hasta 128 KB.",true);return;
+  }
+  const token=sourceSerial;
+  readingCuts=true;$("importCuts").disabled=true;
+  try{
+    const bytes=await file.arrayBuffer();
+    if(token!==sourceSerial)return;
+    if(running){importStatus("Esperá a que termine la exportación y volvé a importar.");return;}
+    let raw;try{raw=new TextDecoder("utf-8",{fatal:true}).decode(bytes);}catch{raw=new TextDecoder("windows-1252").decode(bytes);}
+    const {cuts,errors}=parseCutList(raw,d,minCut);
+    if(errors.length){
+      importStatus(["No se agregó ningún corte.",...errors.slice(0,5),...(errors.length>5?["Y "+(errors.length-5)+" líneas más para corregir."]:[])].join("\n"),true);
+      return;
+    }
+    for(const cut of cuts)clips.push({...cut,id:next++});
+    if(editing===null)n.placeholder="Corte "+next;
+    clearResults();draw();
+    importStatus(cuts.length===1?"1 corte agregado a la cola.":cuts.length+" cortes agregados a la cola.");
+  }catch{
+    if(token===sourceSerial)importStatus("No se pudo leer el archivo.",true);
+  }finally{
+    if(token===sourceSerial){readingCuts=false;$("importCuts").disabled=running||!d;}
+  }
 };
 function node(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text)x.textContent=text;return x;}
 function btn(parent,label,action,disabled=false){const x=node("button","btn quiet",label);x.type="button";x.disabled=disabled;x.onclick=action;parent.append(x);return x;}

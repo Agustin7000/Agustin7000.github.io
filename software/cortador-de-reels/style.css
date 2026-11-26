@@ -21,3 +21,19 @@
 .demo-link:hover{color:var(--light)}
 
 .catalog-link{display:inline-block;margin-right:1rem;font-weight:650;text-underline-offset:3px}
+
+.cut-import{padding:12px 16px;border-bottom:1px solid var(--line)}
+.import-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px}
+.import-help-toggle{background:transparent;border:0;color:var(--muted);text-decoration:underline;text-underline-offset:3px;font-size:.88rem;min-height:38px;padding:4px}
+.import-help-toggle:hover,.import-help-toggle:focus-visible{color:var(--light)}
+.import-status,.import-guide{font-size:.88rem;color:var(--muted)}
+.import-status{margin-top:5px;white-space:pre-line;overflow-wrap:anywhere}
+.import-status.import-error{color:#ffb6ab}
+.import-guide{margin-top:10px;padding:12px;background:#131519;border:1px solid var(--line);border-radius:8px}
+.import-guide p:not(:empty){margin-bottom:8px}
+.import-guide strong{color:var(--light)}
+.import-guide pre{padding:7px 8px;background:#202228;border-radius:5px;color:var(--light);font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere}
+#copyCutStatus:not(:empty){margin:6px 0 0}
+#cutPromptFallback{display:block;width:100%;margin-top:6px;color:var(--light);background:var(--bg);border:1px solid var(--line);border-radius:5px;font:inherit;resize:vertical}
+
+.import-example{display:block;margin-top:7px;text-underline-offset:3px}
