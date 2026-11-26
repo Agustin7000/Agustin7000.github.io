@@ -1,0 +1,4 @@
+Mediabunny 1.66.4, Copyright Vanilagy and contributors, MPL-2.0.
+Corresponding source (including build files): https://github.com/Vanilagy/mediabunny/tree/v1.66.4
+Package source and built artifacts: https://www.npmjs.com/package/mediabunny/v/1.66.4
+Local license: mediabunny-LICENSE.txt.

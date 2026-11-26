@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="description" content="Seleccioná, organizá y exportá cortes de un video desde tu navegador.">
+<title>Cortador de reels</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script>
+</head>
+<body>
+<header class="shell top"><div class="brand"><span class="mark" aria-hidden="true">✂</span><div>Cortador de reels<small>MESA DE EDICIÓN</small></div></div><span class="local">● Procesamiento local</span></header>
+<main class="shell">
+<section class="intro"><div><h1>Elegí los cortes. <span>Exportá al final.</span></h1><p>Un video, varias secciones y una sola tanda de exportación.</p></div><button id="changeVideo" class="btn quiet" type="button" hidden>Cambiar video</button></section>
+<div class="work">
+<section class="panel editor" aria-label="Editor de video">
+<div class="panel-head"><div><h2>Reproductor</h2><p id="source">Ningún video cargado</p></div><span id="dimensions" class="tag" hidden></span></div>
+<div id="stage" class="stage">
+<div id="emptyStage"><div class="play-art" aria-hidden="true">▷</div><h3>Cargá un video para empezar</h3><p>Arrastralo acá o usá «Abrir video».</p><label class="btn open" for="file">Abrir video<input id="file" type="file" accept="video/*,.mp4,.mov,.webm"></label><button id="demo" class="demo-link" type="button">Usar video de ejemplo</button></div>
+<video id="video" playsinline preload="metadata" hidden></video>
+</div>
+<div class="under">
+<div class="transport"><button id="play" class="btn quiet" type="button" disabled>▶ Reproducir</button><span id="current">00:00.000</span><span class="dim">/</span><span id="duration" class="dim">00:00.000</span></div>
+<div class="timeline" id="timeline"><div class="track"><div id="selection"></div><button class="pin pin-in" id="pinIn" type="button" aria-label="Arrastrar inicio" disabled></button><button class="pin pin-out" id="pinOut" type="button" aria-label="Arrastrar fin" disabled></button><input id="scrub" aria-label="Posición en la línea de tiempo" type="range" min="0" max="1" step="0.001" value="0" disabled></div><div class="ticks" id="ticks" aria-hidden="true"></div></div>
+<div class="range-controls"><div><label for="inTime">INICIO</label><div class="time-wrap"><input id="inTime" value="00:00.000" aria-label="Tiempo de inicio" disabled><button class="btn quiet" id="markIn" type="button" title="Marcar inicio en el cursor (I)" disabled>Marcar I</button></div></div><div><label for="outTime">FIN</label><div class="time-wrap"><input id="outTime" value="00:00.000" aria-label="Tiempo de fin" disabled><button class="btn quiet" id="markOut" type="button" title="Marcar fin en el cursor (O)" disabled>Marcar O</button></div></div><div class="length"><span>DURACIÓN</span><strong id="length">00:00.000</strong></div></div>
+<form class="add" id="addForm"><label for="clipName">NOMBRE DEL CORTE<input id="clipName" maxlength="72" placeholder="Corte 1" disabled></label><button class="btn quiet" id="preview" type="button" disabled>Probar corte</button><button class="btn primary" id="addBtn" type="submit" disabled>Añadir a la cola</button></form>
+<p id="editStatus" class="edit-status" role="status"></p>
+</div>
+</section>
+<aside class="panel queue" aria-label="Cola y exportación">
+<div class="side-tabs" role="tablist" aria-label="Panel de trabajo"><button type="button" role="tab" id="queueTab" aria-selected="true" aria-controls="queuePanel">Cola de cortes</button><button type="button" role="tab" id="srtTab" aria-selected="false" aria-controls="srtPanel" tabindex="-1">Subtítulos</button></div>
+<div class="tab-panel queue-panel" id="queuePanel" role="tabpanel" aria-labelledby="queueTab">
+<div class="panel-head"><div><h2>Cola de cortes</h2><p>Ordená los cortes antes de exportar.</p></div><span id="count" class="tag">0</span></div>
+<div class="queue-body"><div id="emptyQueue"><div aria-hidden="true">▤</div><p>Todavía no hay cortes</p><small>Marcá un inicio y un fin y añadí el primer corte.</small></div><ol id="items"></ol></div>
+<div class="export"><div class="total"><span>Duración total</span><strong id="total">00:00.000</strong></div><button id="exportBtn" class="btn primary" type="button" disabled>Exportar toda la cola</button><button id="cancel" class="btn quiet" type="button" hidden>Cancelar exportación</button><progress id="progress" max="1" value="0" hidden aria-label="Progreso de exportación"></progress><p id="exportStatus" role="status">Cada corte queda como un archivo independiente.</p><p id="exportHint" class="dim">Procesa el archivo sin reproducirlo. Podés cambiar de pestaña; no cierres esta hasta terminar.</p></div>
+</div>
+<div class="tab-panel srt-panel" id="srtPanel" role="tabpanel" aria-labelledby="srtTab" hidden>
+<div class="panel-head"><div><h2>Subtítulos</h2><p>Usá la letra para encontrar el inicio y el fin del corte.</p></div></div>
+<div class="srt-tools"><label class="btn open" for="srtFile">Cargar SRT<input id="srtFile" type="file" accept=".srt,application/x-subrip,text/plain"></label><p class="dim" id="srtStatus" role="status">Elegí el .srt que corresponde al video.</p></div>
+<p class="srt-help dim" id="srtHelp" hidden>Hacé clic en una línea para ir a su inicio. «Ir al final» te lleva al final de esa línea; después usá <strong>Marcar O</strong>.</p>
+<ol class="cues" id="cues" aria-label="Bloques de subtítulos"></ol>
+</div>
+</aside>
+</div>
+<footer><a class="catalog-link" href="../">Volver a Software</a>Atajos: <kbd>Espacio</kbd> reproducir o pausar · <kbd>I</kbd> inicio · <kbd>O</kbd> fin. El video no se sube a ningún servidor.</footer>
+</main></body></html>
