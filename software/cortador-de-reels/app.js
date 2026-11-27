@@ -300,7 +300,7 @@ async function makeClipZip(entries){
   end.setUint16(10,entries.length,true); end.setUint32(12,centralSize,true);end.setUint32(16,offset,true);
   return new Blob([...pieces,...central,end.buffer],{type:"application/zip"});
 }
-const zipBtn=node("button","btn primary","Descargar toda la cola (.zip)");
+const zipBtn=node("button","btn quiet","Descargar toda la cola (.zip)");
 zipBtn.type="button";zipBtn.hidden=true;
 $("exportBtn").before(zipBtn);
 let zipURL="",zipBusy=false,zipRevision=0;
@@ -345,7 +345,7 @@ function draw(){
     btn(actions,"↓",()=>{[clips[i],clips[i+1]]=[clips[i+1],clips[i]];clearResults();draw();},running||i===clips.length-1).ariaLabel="Bajar "+c.name;
     btn(actions,"Quitar",()=>{clips.splice(i,1); if(editing===c.id)resetRange();clearResults();draw();},running);
     const item=results.find(r=>r.id===c.id);
-    if(item){const a=node("a","btn","Descargar "+item.ext.toUpperCase());a.href=item.url;a.download=item.filename;actions.append(a);}
+    if(item){const a=node("a","btn primary","Descargar "+item.ext.toUpperCase());a.href=item.url;a.download=item.filename;actions.append(a);}
   });
   lock();renderDownloads();
 }
