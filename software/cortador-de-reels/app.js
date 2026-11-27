@@ -261,7 +261,74 @@ $("cutsFile").onchange=async e=>{
 };
 function node(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text)x.textContent=text;return x;}
 function btn(parent,label,action,disabled=false){const x=node("button","btn quiet",label);x.type="button";x.disabled=disabled;x.onclick=action;parent.append(x);return x;}
+
+// ZIP "store": the clips are already compressed. Read small slices for CRC,
+// and compose the final Blob from references to the original clips.
+const zipCrcTable=Uint32Array.from({length:256},(_,n)=>{
+  for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
+  return n>>>0;
+});
+async function makeClipZip(entries){
+  const max=0xffffffff, chunk=4*1024*1024;
+  if(entries.length>=0xffff)throw Error("Demasiados cortes para un ZIP.");
+  const pieces=[],central=[],encoder=new TextEncoder();
+  let offset=0,centralSize=0;
+  for(const {blob,filename} of entries){
+    const name=encoder.encode(filename);
+    if(blob.size>=max||offset+30+name.length+blob.size>=max)throw Error("El ZIP supera el límite de 4 GB. Descargá los cortes por separado.");
+    let crc=max;
+    for(let p=0;p<blob.size;p+=chunk){
+      for(const b of new Uint8Array(await blob.slice(p,p+chunk).arrayBuffer())){
+        crc=(crc>>>8)^zipCrcTable[(crc^b)&255];
+      }
+    }
+    crc=(crc^max)>>>0;
+    const l=new DataView(new ArrayBuffer(30)),c=new DataView(new ArrayBuffer(46));
+    l.setUint32(0,0x04034b50,true); l.setUint16(4,20,true); l.setUint16(6,0x0800,true);
+    l.setUint16(12,0x21,true); l.setUint32(14,crc,true);
+    l.setUint32(18,blob.size,true); l.setUint32(22,blob.size,true); l.setUint16(26,name.length,true);
+    c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true);
+    c.setUint16(8,0x0800,true); c.setUint16(14,0x21,true); c.setUint32(16,crc,true);
+    c.setUint32(20,blob.size,true); c.setUint32(24,blob.size,true); c.setUint16(28,name.length,true);
+    c.setUint32(42,offset,true);
+    pieces.push(l.buffer,name,blob); central.push(c.buffer,name);
+    offset+=30+name.length+blob.size;centralSize+=46+name.length;
+  }
+  if(offset+centralSize+22>=max)throw Error("El ZIP supera el límite de 4 GB. Descargá los cortes por separado.");
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,entries.length,true);
+  end.setUint16(10,entries.length,true); end.setUint32(12,centralSize,true);end.setUint32(16,offset,true);
+  return new Blob([...pieces,...central,end.buffer],{type:"application/zip"});
+}
+const zipBtn=node("button","btn primary","Descargar toda la cola (.zip)");
+zipBtn.type="button";zipBtn.hidden=true;
+$("exportBtn").before(zipBtn);
+let zipURL="",zipBusy=false,zipRevision=0;
+zipBtn.onclick=async()=>{
+  if(zipBusy||running||!results.length)return;
+  const rev=zipRevision;
+  zipBusy=true;zipBtn.disabled=true;zipBtn.textContent="Preparando ZIP…";
+  try{
+    if(!zipURL){
+      const blob=await makeClipZip(results);
+      if(rev!==zipRevision)return;
+      zipURL=URL.createObjectURL(blob);
+    }
+    const a=node("a");a.href=zipURL;a.download="cortes.zip";document.body.append(a);a.click();a.remove();
+  }catch(e){
+    if(rev===zipRevision)$("exportStatus").textContent=e.message||"No se pudo preparar el ZIP. Podés descargar cada corte por separado.";
+  }finally{
+    if(rev===zipRevision){zipBusy=false;zipBtn.disabled=false;renderDownloads();}
+  }
+};
+function renderDownloads(){
+  const complete=results.length>0&&results.length===clips.length;
+  zipBtn.hidden=running||!results.length;
+  if(!zipBusy)zipBtn.textContent=complete?"Descargar toda la cola (.zip)":"Descargar cortes listos (.zip)";
+  $("exportBtn").hidden=!running&&complete;
+}
 function clearResults(){for(const x of results)URL.revokeObjectURL(x.url);results=[];
+  zipRevision++;zipBusy=false;zipBtn.disabled=false;if(zipURL){URL.revokeObjectURL(zipURL);zipURL="";}
   $("progress").hidden=true;$("progress").value=0;$("exportStatus").textContent="Cada corte queda como un archivo independiente.";
 }
 function draw(){
@@ -280,7 +347,7 @@ function draw(){
     const item=results.find(r=>r.id===c.id);
     if(item){const a=node("a","btn","Descargar "+item.ext.toUpperCase());a.href=item.url;a.download=item.filename;actions.append(a);}
   });
-  lock();
+  lock();renderDownloads();
 }
 $("addForm").onsubmit=e=>{
   e.preventDefault();if(running||!valid())return;
@@ -323,7 +390,7 @@ $("exportBtn").onclick=async()=>{
         if(m.kind==="progress")$("progress").value=(offsets[m.i]+(c.b-c.a)*m.p)/length;
         if(m.kind==="clip"){
           const blob=new Blob([m.buffer],{type:m.ext==="mp4"?"video/mp4":"video/webm"});
-          results.push({id:c.id,url:URL.createObjectURL(blob),ext:m.ext,filename:filename(c,m.i,m.ext)});
+          results.push({id:c.id,blob,url:URL.createObjectURL(blob),ext:m.ext,filename:filename(c,m.i,m.ext)});
           $("progress").value=(offsets[m.i]+c.b-c.a)/length;draw();
         }
       };
@@ -331,7 +398,8 @@ $("exportBtn").onclick=async()=>{
     });
     const webm=results.some(x=>x.ext==="webm");
     $("exportStatus").textContent=(results.length===1?"1 corte listo.":"Listos "+results.length+" cortes.")+
-      (webm?" El navegador usó WebM donde no pudo generar MP4.":" Descargalos en MP4.");
+      (webm?" El navegador usó WebM donde no pudo generar MP4.":"")+
+      " Descargalos juntos en un ZIP o por separado desde cada corte.";
   }catch(e){
     $("exportStatus").textContent=cancelled?"Exportación cancelada. Podés descargar los cortes terminados.":"Exportación interrumpida: "+e.message;
   }finally{worker?.terminate();activeAbort=null;running=false;draw();}
