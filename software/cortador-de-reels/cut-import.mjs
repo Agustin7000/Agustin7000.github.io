@@ -1,5 +1,5 @@
 const clock = String.raw`(?:\d{1,3}:)?\d{1,3}:[0-5]\d(?:[.,]\d{1,3})?`;
-const row = new RegExp(String.raw`^(?:(?:[-*+]|\d+[.)])\s+)?(${clock})\s*\|\s*(${clock})\s*\|\s*([^|]+)$`, "u");
+const row = new RegExp(String.raw`^(?:(?:[-*+]|\d+[.)])\s+)?(${clock})\s*\|\s*(${clock})\s*\|\s*(.+)$`, "u");
 
 function seconds(time) {
   const parts = time.replace(",", ".").split(":").map(Number);

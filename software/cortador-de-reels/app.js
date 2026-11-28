@@ -1,4 +1,4 @@
-import { parseCutList } from "./cut-import.mjs?v=1";
+import { parseCutList } from "./cut-import.mjs?v=2";
 const $=id=>document.getElementById(id);
 const v=$("video"), n=$("clipName"), scrub=$("scrub");
 let d=0, lo=0, hi=0, clips=[], next=1, editing=null, srcURL="", playingRange=null;
@@ -29,6 +29,7 @@ function lock(){
   for(const id of names)$(id).disabled=running||!d;
   $("file").disabled=running;$("demo").disabled=running;$("changeVideo").disabled=running;$("srtFile").disabled=running;
   $("importCuts").disabled=running||!d||readingCuts;
+  $("exportCutsTxt").disabled=!clips.length;
   $("exportBtn").disabled=running||!clips.length||!d;
   $("cancel").hidden=!running;
   $("addBtn").textContent=editing===null?"Añadir a la cola":"Guardar cambios";
@@ -229,6 +230,18 @@ $("copyCutPrompt").onclick=async()=>{
     fallback.hidden=false;fallback.value=cutPrompt;fallback.focus();fallback.select();
     $("copyCutStatus").textContent="Copiá el texto seleccionado.";
   }
+};
+$("exportCutsTxt").onclick=()=>{
+  if(!clips.length)return;
+  const format=time=>{
+    const value=stamp(time), split=value.indexOf(":"), minutes=Number(value.slice(0,split));
+    return minutes<60?value:Math.floor(minutes/60)+":"+String(minutes%60).padStart(2,"0")+value.slice(split);
+  };
+  const rows=clips.map(({a,b,name})=>format(a)+" | "+format(b)+" | "+name);
+  const url=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/plain;charset=utf-8"}));
+  const link=node("a");link.href=url;link.download="cortes.txt";
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
 };
 $("importCuts").onclick=()=>$("cutsFile").click();
 $("cutsFile").onchange=async e=>{
