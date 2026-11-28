@@ -5,6 +5,7 @@ let d=0, lo=0, hi=0, clips=[], next=1, editing=null, srcURL="", playingRange=nul
 let running=false,cancelled=false,activeAbort=null,results=[],sourceSerial=0, nudging=false;
 let cues=[],cueButtons=[],activeCue=-1,srtSerial=0,sourceFile=null;
 let readingCuts=false;
+let frameWorker=null, frameTimes=null, frameCursor=null;
 const minCut=0.10;
 function stamp(s){const ms=Math.max(0,Math.round(s*1000));return String(Math.floor(ms/60000)).padStart(2,"0")+":"+String(Math.floor(ms/1000)%60).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0")}
 function parse(s){const raw=s.trim().replace(",",".");if(!/^(?:\d+:)?\d+(?:\.\d{1,3})?$/.test(raw))return NaN;const parts=raw.split(":");return parts.length===2?Number(parts[0])*60+Number(parts[1]):Number(parts[0]);}
@@ -13,7 +14,10 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const names=["play","pinIn","pinOut","scrub","inTime","outTime","markIn","markOut","clipName","preview","addBtn"];
 function tell(s=""){ $("editStatus").textContent=s; }
 function valid(){return d>=minCut && hi-lo>=minCut-1e-8}
-function pos(){return clamp(v.currentTime||0,0,d)}
+function pos(){
+  if(frameCursor&&v.paused&&Math.abs(v.currentTime-frameCursor.seek)<0.000002)return frameCursor.time;
+  return clamp(v.currentTime||0,0,d);
+}
 function updateCurrent(){const at=pos(); $("current").textContent=stamp(at);if(!nudging)scrub.value=String(at); syncCue(at); }
 function updateRange(keep=null){
   if(keep!=="in")$("inTime").value=stamp(lo); if(keep!=="out")$("outTime").value=stamp(hi); $("length").textContent=stamp(hi-lo);
@@ -40,10 +44,10 @@ function resetRange(full=false){
   if(full){lo=0;hi=d;v.currentTime=0;}
   lock();
 }
-function currentRange(which,time,strict=false,partial=false){
+function currentRange(which,time,strict=false,partial=false,exact=false){
   if(!d)return;
   if(!Number.isFinite(time)||time<0||time>d+0.00051){if(!partial){tell("Ingresá un tiempo válido dentro del video."); updateRange();}return;}
-  const x=clamp(ms(time),0,d);
+  const x=clamp(exact?time:ms(time),0,d);
   if(which==="in"&&hi-x<minCut-1e-8){
     if(strict||d-x<minCut-1e-8){if(!partial){tell("El inicio debe quedar antes del fin.");updateRange();}return;}
     hi=d;
@@ -55,10 +59,57 @@ function currentRange(which,time,strict=false,partial=false){
   if(which==="in")lo=x;else hi=x;
   tell();updateRange(partial?which:null);
 }
+function indexFrames(file,token){
+  function complete(times){
+    if(token!==sourceSerial)return;
+    frameWorker?.terminate();frameWorker=null;frameTimes=times;
+    $("frameStatus").textContent=times?"← / →: un cuadro por vez.":"Este video no admite el paso cuadro a cuadro.";
+  }
+  $("frameStatus").textContent="Preparando el paso cuadro a cuadro…";
+  try{
+    frameWorker=new Worker(new URL("./frame-index.mjs?v=1",import.meta.url),{type:"module"});
+    frameWorker.onmessage=e=>complete(e.data);
+    frameWorker.onerror=()=>complete(null);
+    frameWorker.postMessage({file,duration:d});
+  }catch{complete(null);}
+}
+function adjacentFrame(time,direction){
+  let a=0,b=frameTimes.length;
+  // Find the next timestamp strictly on the requested side of the cursor.
+  const limit=time+direction*.000002;
+  while(a<b){
+    const m=(a+b)>>1;
+    if(direction>0?frameTimes[m]<=limit:frameTimes[m]<limit)a=m+1;
+    else b=m;
+  }
+  return direction>0?a:a-1;
+}
+function stepFrame(direction,side=null){
+  if(!frameTimes)return;
+  const from=side==="in"?lo:side==="out"?hi:pos();
+  // A marked boundary uses milliseconds; snap back to its own frame first.
+  let time=from;
+  if(side){
+    const candidate=adjacentFrame(from-.000501,1);
+    if(Math.abs((frameTimes[candidate]??Infinity)-from)<=.000501)time=frameTimes[candidate];
+  }
+  const index=adjacentFrame(time,direction);
+  if(index<0||index>=frameTimes.length){v.pause();return;}
+  const at=frameTimes[index];
+  if(side){
+    if(side==="in"?hi-at<minCut-1e-8:at-lo<minCut-1e-8)return;
+    currentRange(side,at,true,false,true);
+  }
+  // Seek inside the frame, while I/O and the readout use its exact start.
+  const next=frameTimes[index+1]??d;
+  const seek=at+Math.min(.002,(next-at)/2);
+  playingRange=null;v.pause();frameCursor={time:at,seek};
+  v.currentTime=seek;updateCurrent();
+}
 function load(file){
   if(running)return;
   if(clips.length&&!window.confirm("¿Abrir otro video y vaciar la cola actual?"))return;
-  const token=++sourceSerial;readingCuts=false;importStatus("Abrí el video antes de importar un TXT o MD.");sourceFile=file||null; $("changeVideo").hidden=true; v.pause(); playingRange=null; d=0;lo=hi=0;clips=[];next=1;clearResults();if(token>1)clearSrt();
+  const token=++sourceSerial;frameWorker?.terminate();frameWorker=null;frameTimes=null;frameCursor=null;$("frameStatus").textContent="";readingCuts=false;importStatus("Abrí el video antes de importar un TXT o MD.");sourceFile=file||null; $("changeVideo").hidden=true; v.pause(); playingRange=null; d=0;lo=hi=0;clips=[];next=1;clearResults();if(token>1)clearSrt();
   if(srcURL){URL.revokeObjectURL(srcURL);srcURL="";}
   const label=file?file.name:"Video de ejemplo";
   $("source").textContent="Cargando "+label+"…";$("dimensions").hidden=true; $("stage").setAttribute("aria-busy","true");
@@ -72,7 +123,7 @@ function load(file){
     $("duration").textContent=stamp(d);scrub.max=String(d);
     for(let i=0;i<5;i++){const t=document.createElement("span");t.textContent=stamp(d*i/4).split(".")[0];$("ticks").append(t);}
     importStatus("Agregá cortes desde un TXT o MD.");
-    v.hidden=false;$("emptyStage").hidden=true;$("changeVideo").hidden=false;$("stage").removeAttribute("aria-busy");resetRange(true);draw();updateCurrent();
+    v.hidden=false;$("emptyStage").hidden=true;$("changeVideo").hidden=false;$("stage").removeAttribute("aria-busy");resetRange(true);draw();updateCurrent();indexFrames(file,token);
   };
   function failed(){if(token!==sourceSerial)return;$("source").textContent="No se pudo abrir "+label;$("stage").removeAttribute("aria-busy");tell("Probá con un MP4 H.264 con audio AAC.");}
   v.onerror=failed;
@@ -84,12 +135,12 @@ $("changeVideo").onclick=()=>$("file").click();
 for(const event of ["dragenter","dragover","dragleave","drop"]){
   $("stage").addEventListener(event,e=>{e.preventDefault();if(running)return;$("stage").classList.toggle("drag",event==="dragenter"||event==="dragover");if(event==="drop"&&e.dataTransfer.files[0])load(e.dataTransfer.files[0]);});
 }
-function seekUI(x){playingRange=null;v.pause();v.currentTime=clamp(x,0,d);updateCurrent();}
+function seekUI(x){frameCursor=null;playingRange=null;v.pause();v.currentTime=clamp(x,0,d);updateCurrent();}
 function bound(){return playingRange||{a:lo,b:hi};}
-function endPlayback(end){v.pause();v.currentTime=end;playingRange=null;updateCurrent();}
+function endPlayback(end){frameCursor=null;v.pause();v.currentTime=end;playingRange=null;updateCurrent();}
 scrub.addEventListener("input",()=>{
   if(!d||running)return;
-  let x=clamp(Number(scrub.value),0,d);
+  frameCursor=null;let x=clamp(Number(scrub.value),0,d);
   if(playingRange){const range=playingRange;if(x>=range.b){endPlayback(range.b);return;}x=Math.max(range.a,x);}
   else if(!v.paused&&x>=hi){endPlayback(hi);return;}
   v.currentTime=x;updateCurrent();
@@ -97,7 +148,7 @@ scrub.addEventListener("input",()=>{
 function toggle(){
   if(!d||running)return;
   if(!v.paused){v.pause();return;}
-  const range=bound();
+  frameCursor=null;const range=bound();
   if(pos()>=range.b-0.001||(playingRange&&pos()<range.a))v.currentTime=range.a;
   v.play().catch(()=>tell("No se pudo reproducir el video."));
 }
@@ -112,13 +163,13 @@ function heartbeat(){
   requestAnimationFrame(heartbeat);
 }
 requestAnimationFrame(heartbeat);
-function startPreview(a,b){v.pause();v.currentTime=a;playingRange={a,b};v.play().catch(()=>{playingRange=null;tell("No se pudo previsualizar.");});}
+function startPreview(a,b){frameCursor=null;v.pause();v.currentTime=a;playingRange={a,b};v.play().catch(()=>{playingRange=null;tell("No se pudo previsualizar.");});}
 $("preview").onclick=()=>{if(valid())startPreview(lo,hi)};
-$("markIn").onclick=()=>currentRange("in",pos());
-$("markOut").onclick=()=>currentRange("out",pos());
+$("markIn").onclick=()=>currentRange("in",pos(),false,false,!!frameCursor);
+$("markOut").onclick=()=>currentRange("out",pos(),false,false,!!frameCursor);
 for(const [id,side] of [["inTime","in"],["outTime","out"]]){
   $(id).oninput=e=>currentRange(side,parse(e.target.value),true,true);
-  $(id).onblur=e=>currentRange(side,parse(e.target.value),true);
+  $(id).onblur=e=>{if(e.target.value!==stamp(side==="in"?lo:hi))currentRange(side,parse(e.target.value),true);};
   $(id).onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();e.target.blur();}};
 }
 for(const [id,side] of [["pinIn","in"],["pinOut","out"]]){
@@ -130,7 +181,13 @@ for(const [id,side] of [["pinIn","in"],["pinOut","out"]]){
   button.onpointerdown=e=>{if(running||!d||e.button!==0)return;e.preventDefault();button.focus();button.setPointerCapture(e.pointerId);nudging=true;drag(e);};
   button.onpointermove=e=>{if(button.hasPointerCapture(e.pointerId))drag(e);};
   button.onlostpointercapture=()=>{nudging=false;updateCurrent();};
-  button.onkeydown=e=>{if(!["ArrowLeft","ArrowRight"].includes(e.key)||running)return;e.preventDefault();const delta=(e.shiftKey?1:.033)*(e.key==="ArrowLeft"?-1:1);currentRange(side,clamp((side==="in"?lo:hi)+delta,0,d),true);seekUI(side==="in"?lo:hi);};
+  button.onkeydown=e=>{
+    if(!["ArrowLeft","ArrowRight"].includes(e.key)||running||e.ctrlKey||e.metaKey||e.altKey)return;
+    e.preventDefault();
+    const direction=e.key==="ArrowLeft"?-1:1;
+    if(e.shiftKey){currentRange(side,clamp((side==="in"?lo:hi)+direction,0,d),true);seekUI(side==="in"?lo:hi);}
+    else stepFrame(direction,side);
+  };
 }
 document.addEventListener("keydown",e=>{
   if(!d||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
@@ -143,9 +200,15 @@ document.addEventListener("keydown",e=>{
     return;
   }
   if(running)return;
+  if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+    if(target?.closest('[role="tab"], #pinIn, #pinOut'))return;
+    e.preventDefault();
+    stepFrame(e.key==="ArrowLeft"?-1:1);
+    return;
+  }
   const key=e.key.toLowerCase();
-  if(key==="i"){e.preventDefault();currentRange("in",pos());}
-  else if(key==="o"){e.preventDefault();currentRange("out",pos());}
+  if(key==="i"){e.preventDefault();currentRange("in",pos(),false,false,!!frameCursor);}
+  else if(key==="o"){e.preventDefault();currentRange("out",pos(),false,false,!!frameCursor);}
 },true);
 function selectTab(open){
   for(const [t,p,isOpen] of [["queueTab","queuePanel",open==="queue"],["srtTab","srtPanel",open==="srt"]]){
