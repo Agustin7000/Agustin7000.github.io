@@ -19,7 +19,37 @@ function pos(){
   return clamp(v.currentTime||0,0,d);
 }
 function updateCurrent(){const at=pos(); $("current").textContent=stamp(at);if(!nudging)scrub.value=String(at); syncCue(at); }
+function nameFromCues(start,end){
+  if(!cues.length||end<=start)return "";
+  // [start,end): a subtitle starting at the out point belongs to the next cut.
+  let first="",last="";
+  for(const cue of cues){
+    if(cue.a>=end-1e-8)break;
+    if(cue.b<=start+1e-8)continue;
+    const label=cue.text.replace(/\|/gu," / ").replace(/[\s\u0000-\u001f\u007f]+/gu," ").trim();
+    if(!label)continue;
+    if(!first)first=label;
+    last=label;
+  }
+  const shorten=(s,max)=>{
+    if(s.length<=max)return s;
+    let prefix="";
+    for(const char of s){
+      if(prefix.length+char.length>=max)break;
+      prefix+=char;
+    }
+    return prefix.trimEnd()+"…";
+  };
+  if(!first||first===last)return shorten(first,72);
+  let left=Math.min(first.length,34),right=Math.min(last.length,34);
+  left+=Math.min(68-left-right,first.length-left);
+  right+=Math.min(68-left-right,last.length-right);
+  return shorten(first,left)+" → "+shorten(last,right);
+}
+function suggestedName(){return nameFromCues(lo,hi)||"Corte "+next;}
+function updateSuggestedName(){n.placeholder=suggestedName();}
 function updateRange(keep=null){
+  updateSuggestedName();
   if(keep!=="in")$("inTime").value=stamp(lo); if(keep!=="out")$("outTime").value=stamp(hi); $("length").textContent=stamp(hi-lo);
   $("selection").style.left=(d?100*lo/d:0)+"%";
   $("selection").style.width=(d?100*(hi-lo)/d:0)+"%";
@@ -40,7 +70,7 @@ function lock(){
   updateRange();
 }
 function resetRange(full=false){
-  editing=null;n.value="";n.placeholder="Corte "+next;
+  editing=null;n.value="";
   if(full){lo=0;hi=d;v.currentTime=0;}
   lock();
 }
@@ -242,7 +272,7 @@ function syncCue(at){
   if(activeCue>=0)cueButtons[activeCue]?.removeAttribute("aria-current");
   activeCue=best;if(best>=0)cueButtons[best]?.setAttribute("aria-current","true");
 }
-function clearSrt(){++srtSerial;cues=[];cueButtons=[];activeCue=-1;$("cues").replaceChildren();$("srtHelp").hidden=true;$("srtStatus").textContent="Elegí el .srt que corresponde al video.";}
+function clearSrt(){++srtSerial;cues=[];cueButtons=[];activeCue=-1;updateSuggestedName();$("cues").replaceChildren();$("srtHelp").hidden=true;$("srtStatus").textContent="Elegí el .srt que corresponde al video.";}
 function jumpCue(time){
   if(running)return;
   if(!d){$("srtStatus").textContent="Cargá el video para saltar a los subtítulos.";return;}
@@ -268,7 +298,7 @@ $("srtFile").onchange=async e=>{
     let raw;try{raw=new TextDecoder("utf-8",{fatal:true}).decode(data);}catch{raw=new TextDecoder("windows-1252").decode(data);}
     const found=readSrt(raw);
     if(!found.length||found.length>5000)throw Error("No se pudo leer el SRT o contiene más de 5.000 bloques.");
-    cues=found;drawCues();$("srtStatus").textContent=file.name+" · "+cues.length+(cues.length===1?" bloque":" bloques");
+    cues=found;updateSuggestedName();drawCues();$("srtStatus").textContent=file.name+" · "+cues.length+(cues.length===1?" bloque":" bloques");
   }catch(err){if(token===srtSerial)$("srtStatus").textContent=err.message||"No se pudo leer el SRT.";}
 };
 const cutPrompt = `A partir del SRT o de la transcripción con tiempos del video que te adjunto, sugerime [cantidad] cortes distintos para Reels. Buscá ganchos fuertes y fragmentos que se entiendan solos. Usá los tiempos de ese archivo, nunca los inventes. Si no hay tiempos, pedime un SRT antes de crear la lista.
@@ -326,7 +356,7 @@ $("cutsFile").onchange=async e=>{
       return;
     }
     for(const cut of cuts)clips.push({...cut,id:next++});
-    if(editing===null)n.placeholder="Corte "+next;
+    updateSuggestedName();
     clearResults();draw();
     importStatus(cuts.length===1?"1 corte agregado a la cola.":cuts.length+" cortes agregados a la cola.");
   }catch{
@@ -427,7 +457,7 @@ function draw(){
 }
 $("addForm").onsubmit=e=>{
   e.preventDefault();if(running||!valid())return;
-  const clip={name:n.value.trim()||"Corte "+next,a:lo,b:hi,id:editing??next};
+  const clip={name:n.value.trim()||suggestedName(),a:lo,b:hi,id:editing??next};
   if(editing===null){ clips.push(clip);next++;}else{const idx=clips.findIndex(c=>c.id===editing);if(idx<0)return;clips[idx]=clip;}
   clearResults();resetRange();draw();tell(clip.name+" quedó en la cola.");
 };
