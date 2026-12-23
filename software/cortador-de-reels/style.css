@@ -37,3 +37,5 @@
 #cutPromptFallback{display:block;width:100%;margin-top:6px;color:var(--light);background:var(--bg);border:1px solid var(--line);border-radius:5px;font:inherit;resize:vertical}
 
 .import-example{display:block;margin-top:7px;text-underline-offset:3px}
+
+.edit-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
