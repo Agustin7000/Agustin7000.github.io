@@ -332,7 +332,9 @@ $("exportCutsTxt").onclick=()=>{
   };
   const rows=clips.map(({a,b,name})=>format(a)+" | "+format(b)+" | "+name);
   const url=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/plain;charset=utf-8"}));
-  const link=node("a");link.href=url;link.download="cortes.txt";
+  const base=(sourceFile?.name?.replace(/\.[^.]+$/u,"")||"Video de ejemplo")
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/gu,"_").replace(/[. ]+$/u,"").trim()||"Video";
+  const link=node("a");link.href=url;link.download=base+" (cortes).txt";
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 };
