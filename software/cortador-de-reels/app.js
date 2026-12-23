@@ -1,7 +1,7 @@
 import { parseCutList } from "./cut-import.mjs?v=2";
 const $=id=>document.getElementById(id);
 const v=$("video"), n=$("clipName"), scrub=$("scrub");
-let d=0, lo=0, hi=0, clips=[], next=1, editing=null, srcURL="", playingRange=null;
+let d=0, lo=0, hi=0, clips=[], next=1, editing=null, beforeEdit=null, srcURL="", playingRange=null;
 let running=false,cancelled=false,activeAbort=null,results=[],sourceSerial=0, nudging=false;
 let cues=[],cueButtons=[],activeCue=-1,srtSerial=0,sourceFile=null;
 let readingCuts=false;
@@ -58,6 +58,7 @@ function updateRange(keep=null){
   $("pinIn").setAttribute("aria-label","Arrastrar inicio, "+stamp(lo));
   $("pinOut").setAttribute("aria-label","Arrastrar fin, "+stamp(hi));
   $("preview").disabled=running||!valid(); $("addBtn").disabled=running||!valid();
+  $("saveAsNew").disabled=running||!valid()||editing===null;
 }
 function lock(){
   for(const id of names)$(id).disabled=running||!d;
@@ -67,10 +68,12 @@ function lock(){
   $("exportBtn").disabled=running||!clips.length||!d;
   $("cancel").hidden=!running;
   $("addBtn").textContent=editing===null?"Añadir a la cola":"Guardar cambios";
+  $("editActions").hidden=editing===null;
+  $("discardEdit").disabled=running||editing===null;
   updateRange();
 }
 function resetRange(full=false){
-  editing=null;n.value="";
+  editing=null;beforeEdit=null;n.value="";
   if(full){lo=0;hi=d;v.currentTime=0;}
   lock();
 }
@@ -448,7 +451,7 @@ function draw(){
     const li=node("li"), head=node("div","clip-main");head.append(node("strong","",c.name),node("span","tag",String(i+1).padStart(2,"0")));li.append(head,node("p","clip-times",stamp(c.a)+" → "+stamp(c.b)));
     const actions=node("div","clip-actions");li.append(actions); list.append(li);
     btn(actions,"Ver",()=>startPreview(c.a,c.b),running);
-    btn(actions,"Editar",()=>{editing=c.id;lo=c.a;hi=c.b;n.value=c.name;seekUI(c.a);lock();tell("Editando "+c.name+".");n.focus();},running);
+    btn(actions,"Editar",()=>{if(editing===null)beforeEdit={lo,hi,name:n.value,time:pos()};editing=c.id;lo=c.a;hi=c.b;n.value=c.name;seekUI(c.a);lock();tell("Editando "+c.name+".");n.focus();},running);
     btn(actions,"↑",()=>{[clips[i-1],clips[i]]=[clips[i],clips[i-1]];clearResults();draw();},running||i===0).ariaLabel="Subir "+c.name;
     btn(actions,"↓",()=>{[clips[i],clips[i+1]]=[clips[i+1],clips[i]];clearResults();draw();},running||i===clips.length-1).ariaLabel="Bajar "+c.name;
     btn(actions,"Quitar",()=>{clips.splice(i,1); if(editing===c.id)resetRange();clearResults();draw();},running);
@@ -457,11 +460,23 @@ function draw(){
   });
   lock();renderDownloads();
 }
-$("addForm").onsubmit=e=>{
-  e.preventDefault();if(running||!valid())return;
-  const clip={name:n.value.trim()||suggestedName(),a:lo,b:hi,id:editing??next};
-  if(editing===null){ clips.push(clip);next++;}else{const idx=clips.findIndex(c=>c.id===editing);if(idx<0)return;clips[idx]=clip;}
-  clearResults();resetRange();draw();tell(clip.name+" quedó en la cola.");
+function saveCut(asNew=false){
+  if(running||!valid()||(asNew&&editing===null))return;
+  const insert=editing===null||asNew;
+  const clip={name:n.value.trim()||suggestedName(),a:lo,b:hi,id:insert?next:editing};
+  if(insert){clips.push(clip);next++;}
+  else{const idx=clips.findIndex(c=>c.id===editing);if(idx<0)return;clips[idx]=clip;}
+  clearResults();resetRange();draw();
+  tell(clip.name+(asNew?" se añadió como corte nuevo. El original no cambió.":" quedó en la cola."));
+}
+$("addForm").onsubmit=e=>{e.preventDefault();saveCut();};
+$("saveAsNew").onclick=()=>saveCut(true);
+$("discardEdit").onclick=()=>{
+  if(running||editing===null)return;
+  const previous=beforeEdit;
+  resetRange();
+  if(previous){lo=previous.lo;hi=previous.hi;n.value=previous.name;seekUI(previous.time);lock();}
+  tell("Cambios descartados. El corte original sigue en la cola.");
 };
 function filename(c,i,ext){
   let base=c.name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,"_").replace(/[. ]+$/u,"").trim()||"Corte";
